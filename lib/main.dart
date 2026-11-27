@@ -1,7 +1,7 @@
 // ☕ کافه هوشمند — نسخه‌ی ۲ (طراحی تیره و لوکس)
 // فقط این فایل را در lib/main.dart بگذار. هیچ پکیج و عکس بیرونی لازم نیست؛
 // تصویر همه‌ی نوشیدنی‌ها و کیک‌ها با کد کشیده می‌شود (CustomPaint) و انیمیشن دارد.
-// کد تخفیف: HOSHMAND (۱۵٪)  |  GOLD10 (۱۰٪)
+// کد تخفیف: HOSHMAND (۱۵٪)  |  GOLD10 (۱۰٪)   |   رمز مدیر: 1234
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -9,8 +9,16 @@ import 'package:flutter/material.dart';
 void main() => runApp(const App());
 
 // ───────────────────────── رنگ‌ها و ابزارها ─────────────────────────
-const kBg = Color(0xFF0E0B09), kCard = Color(0xFF1B1613), kGold = Color(0xFFE8B86D);
-const kCream = Color(0xFFF5E9D7), kMute = Color(0xFF9C8F82);
+const kBg = Color(0xFF0A1412), kCard = Color(0xFF12211E), kGold = Color(0xFFFF9F5A);
+const kCream = Color(0xFFEFF7F3), kMute = Color(0xFF8DA59E);
+
+String toEn(String s) {
+  const e = '0123456789', p = '۰۱۲۳۴۵۶۷۸۹';
+  for (var i = 0; i < 10; i++) {
+    s = s.replaceAll(p[i], e[i]);
+  }
+  return s;
+}
 
 String fa(Object n) {
   const e = '0123456789', p = '۰۱۲۳۴۵۶۷۸۹';
@@ -49,15 +57,18 @@ void toast(BuildContext c, String m) {
 enum Kind { cup, glass, cake, tea }
 
 class Product {
-  final String id, name, en, desc, cat;
-  final int price, cal;
+  final String id, en, desc, cat;
+  String name;
+  int price, stock;
+  bool active = true;
+  final int cal;
   final double rate;
   final Kind kind;
   final Color c1, c2;
-  const Product(this.id, this.name, this.en, this.cat, this.price, this.kind, this.c1, this.c2, this.rate, this.cal, this.desc);
+  Product(this.id, this.name, this.en, this.cat, this.price, this.kind, this.c1, this.c2, this.rate, this.cal, this.desc, {this.stock = 20});
 }
 
-const menu = <Product>[
+final menu = <Product>[
   Product('esp', 'اسپرسو', 'Espresso', 'hot', 65000, Kind.cup, Color(0xFF3B2314), Color(0xFF6F4E37), 4.8, 5,
       'شات غلیظ و خالص قهوه‌ی عربیکا با کرمای طلایی؛ برای کسانی که قهوه را جدی می‌گیرند.'),
   Product('lat', 'لاته', 'Caffè Latte', 'hot', 98000, Kind.cup, Color(0xFFC69C6D), Color(0xFF8B5E3C), 4.7, 150,
@@ -110,7 +121,10 @@ class AppState extends ChangeNotifier {
   final favs = <String>{};
   final cart = <Line>[];
   final orders = <Order>[];
-  final coupons = const {'HOSHMAND': 15, 'GOLD10': 10};
+  final sales = <String, int>{};
+  final adminPin = '1234';
+  bool admin = false;
+  final coupons = <String, int>{'HOSHMAND': 15, 'GOLD10': 10};
   final _rnd = math.Random();
   String cat = 'all', query = '';
   String? coupon;
@@ -118,7 +132,7 @@ class AppState extends ChangeNotifier {
 
   List<Product> get shown => menu.where((p) {
         final q = query.trim().toLowerCase();
-        return (cat == 'all' || p.cat == cat) && (q.isEmpty || p.name.contains(q) || p.en.toLowerCase().contains(q));
+        return p.active && (cat == 'all' || p.cat == cat) && (q.isEmpty || p.name.contains(q) || p.en.toLowerCase().contains(q));
       }).toList();
 
   void setCat(String c) {
@@ -138,7 +152,11 @@ class AppState extends ChangeNotifier {
 
   int get count => cart.fold(0, (a, l) => a + l.qty);
 
-  void add(Product p, int size, int sugar, int qty) {
+  int inCart(Product p) => cart.where((l) => l.p == p).fold(0, (a, l) => a + l.qty);
+  int left(Product p) => p.stock - inCart(p);
+
+  String? add(Product p, int size, int sugar, int qty) {
+    if (qty > left(p)) return 'فقط ${fa(left(p))} عدد در انبار مانده';
     final ex = cart.where((l) => l.p == p && l.size == size && l.sugar == sugar);
     if (ex.isNotEmpty) {
       ex.first.qty += qty;
@@ -146,6 +164,7 @@ class AppState extends ChangeNotifier {
       cart.add(Line(p, size, sugar, qty));
     }
     notifyListeners();
+    return null;
   }
 
   void removeLine(Line l) {
@@ -154,6 +173,7 @@ class AppState extends ChangeNotifier {
   }
 
   void changeQty(Line l, int d) {
+    if (d > 0 && left(l.p) <= 0) return;
     l.qty += d;
     if (l.qty <= 0) cart.remove(l);
     notifyListeners();
@@ -172,6 +192,55 @@ class AppState extends ChangeNotifier {
   int get discount => (subtotal * pct / 100).round();
   int get total => subtotal - discount;
 
+  int get revenue => orders.fold(0, (a, o) => a + o.total);
+
+  bool login(String pin) {
+    if (toEn(pin.trim()) != adminPin) return false;
+    admin = true;
+    notifyListeners();
+    return true;
+  }
+
+  void logout() {
+    admin = false;
+    notifyListeners();
+  }
+
+  void restock(Product p, int q) {
+    p.stock += q;
+    notifyListeners();
+  }
+
+  void setPrice(Product p, int v) {
+    p.price = v;
+    notifyListeners();
+  }
+
+  void toggleActive(Product p) {
+    p.active = !p.active;
+    notifyListeners();
+  }
+
+  void addCoupon(String c, int pct) {
+    coupons[c.trim().toUpperCase()] = pct;
+    notifyListeners();
+  }
+
+  void removeCoupon(String c) {
+    coupons.remove(c);
+    if (coupon == c) coupon = null;
+    notifyListeners();
+  }
+
+  void addProduct(String name, String en, String cat, int price, int stock) {
+    final k = cat == 'cake' ? Kind.cake : cat == 'cold' ? Kind.glass : cat == 'tea' ? Kind.tea : Kind.cup;
+    final c1 = cat == 'cake' ? const Color(0xFFF3DFC1) : cat == 'cold' ? const Color(0xFF4FC3F7) : cat == 'tea' ? const Color(0xFFC8782A) : const Color(0xFF6F4E37);
+    final c2 = cat == 'cake' ? const Color(0xFFE0457B) : cat == 'cold' ? const Color(0xFF1E88E5) : cat == 'tea' ? const Color(0xFF8A4A12) : const Color(0xFFC69C6D);
+    menu.add(Product('p${menu.length}_${_rnd.nextInt(999)}', name, en.isEmpty ? name : en, cat, price, k, c1, c2, 4.5, 150,
+        'آیتم جدید منو که توسط مدیر اضافه شد.', stock: stock));
+    notifyListeners();
+  }
+
   String get level => points >= 150 ? 'طلایی' : points >= 50 ? 'نقره‌ای' : 'برنزی';
   int get nextAt => points >= 150 ? 300 : points >= 50 ? 150 : 50;
   double get prog => (points / nextAt).clamp(0.0, 1.0);
@@ -180,6 +249,10 @@ class AppState extends ChangeNotifier {
     final earned = total ~/ 10000;
     final o = Order(++_no, total, earned, fa(1000 + _rnd.nextInt(9000)), cart.first.p,
         [for (final l in cart) '${l.p.name} × ${fa(l.qty)}'], DateTime.now());
+    for (final l in cart) {
+      l.p.stock -= l.qty;
+      sales[l.p.id] = (sales[l.p.id] ?? 0) + l.qty;
+    }
     points += earned;
     orders.insert(0, o);
     cart.clear();
@@ -474,7 +547,7 @@ class _SplashState extends State<Splash> {
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
-            gradient: RadialGradient(colors: [Color(0xFF3A2619), kBg], radius: 1.1, center: Alignment(0, -.3))),
+            gradient: RadialGradient(colors: [Color(0xFF123B33), kBg], radius: 1.1, center: Alignment(0, -.3))),
         child: Center(
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: 1),
@@ -535,13 +608,13 @@ class _ShellState extends State<Shell> {
       listenable: app,
       builder: (context, _) => Scaffold(
         extendBody: true,
-        body: IndexedStack(index: tab, children: const [HomePage(), CartPage(), ProfilePage()]),
+        body: IndexedStack(index: tab, children: const [HomePage(), CartPage(), ProfilePage(), AdminPage()]),
         bottomNavigationBar: SafeArea(
           child: Container(
             margin: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
-              color: const Color(0xFF241D18),
+              color: const Color(0xFF16282A),
               borderRadius: BorderRadius.circular(30),
               border: Border.all(color: Colors.white10),
               boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 20, offset: Offset(0, 8))],
@@ -550,6 +623,7 @@ class _ShellState extends State<Shell> {
               nav(0, Icons.local_cafe_rounded, 'منو'),
               nav(1, Icons.shopping_bag_rounded, 'سبد', badge: app.count),
               nav(2, Icons.workspace_premium_rounded, 'پروفایل'),
+              nav(3, Icons.admin_panel_settings_rounded, 'مدیریت'),
             ]),
           ),
         ),
@@ -684,9 +758,9 @@ class _HeroState extends State<HeroCarousel> {
   Timer? timer;
   int cur = 0;
   static const slides = [
-    ('آیس لاته تابستونی', '۲۰٪ تخفیف ساعت شاد 🔥', 4, Color(0xFF8B5E3C), Color(0xFF2A1A10)),
-    ('براونی داغ', 'همراه با سس شکلات 🍫', 8, Color(0xFF7B4B2E), Color(0xFF1E120B)),
-    ('چای ماسالا', 'عطر هل و دارچین ✨', 9, Color(0xFFC8782A), Color(0xFF2B1608)),
+    ('آیس لاته تابستونی', '۲۰٪ تخفیف ساعت شاد 🔥', 4, Color(0xFF1F8A70), Color(0xFF0B2A24)),
+    ('براونی داغ', 'همراه با سس شکلات 🍫', 8, Color(0xFFB4532A), Color(0xFF2A130B)),
+    ('چای ماسالا', 'عطر هل و دارچین ✨', 9, Color(0xFF5B3FA0), Color(0xFF160F2B)),
   ];
 
   @override
@@ -814,7 +888,8 @@ class ProductCard extends StatelessWidget {
             ]),
           ),
           Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: kCream)),
-          Text(p.en, style: const TextStyle(fontSize: 11, color: kMute)),
+          Text(app.left(p) <= 0 ? 'ناموجود ⛔' : app.left(p) < 4 ? 'فقط ${fa(app.left(p))} عدد مانده 🔥' : p.en,
+              style: TextStyle(fontSize: 11, color: app.left(p) < 4 ? Colors.orangeAccent : kMute)),
           const SizedBox(height: 6),
           Row(children: [
             Expanded(child: Text('${money(p.price)} ت', style: const TextStyle(color: kGold, fontWeight: FontWeight.bold, fontSize: 13))),
@@ -832,6 +907,10 @@ class ProductCard extends StatelessWidget {
 
 // ───────────────────────── جزئیات محصول ─────────────────────────
 void openDetail(BuildContext context, Product p) {
+  if (app.left(p) <= 0) {
+    toast(context, '${p.name} ناموجود است ⛔');
+    return;
+  }
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -931,7 +1010,11 @@ class _DetailState extends State<Detail> {
                   style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: kBg, padding: const EdgeInsets.symmetric(vertical: 18),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20))),
                   onPressed: () {
-                    app.add(p, size, sugar, qty);
+                    final err = app.add(p, size, sugar, qty);
+                    if (err != null) {
+                      toast(context, err);
+                      return;
+                    }
                     final nav = Navigator.of(context);
                     final ctx = nav.context;
                     nav.pop();
@@ -1316,5 +1399,334 @@ class ProfilePage extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+// ───────────────────────── بخش مدیریت ─────────────────────────
+Future<String?> askText(BuildContext context, String title, String label, {String initial = '', bool number = true}) {
+  final c = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: kCard,
+      title: Text(title),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        keyboardType: number ? TextInputType.number : TextInputType.text,
+        decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: kBg),
+          onPressed: () => Navigator.pop(ctx, number ? toEn(c.text.trim()) : c.text.trim()),
+          child: const Text('تأیید'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> addProductDialog(BuildContext context) async {
+  final n = TextEditingController(), e = TextEditingController(), p = TextEditingController(), s = TextEditingController();
+  String cat = 'hot';
+  String? err;
+  await showDialog(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('محصول جدید'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: n, decoration: const InputDecoration(labelText: 'نام فارسی')),
+            TextField(controller: e, decoration: const InputDecoration(labelText: 'نام انگلیسی (اختیاری)')),
+            TextField(controller: p, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'قیمت (تومان)')),
+            TextField(controller: s, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'موجودی')),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: cat,
+              items: [for (final x in cats.entries.where((x) => x.key != 'all')) DropdownMenuItem(value: x.key, child: Text(x.value))],
+              onChanged: (v) => set(() => cat = v!),
+              decoration: const InputDecoration(labelText: 'دسته'),
+            ),
+            if (err != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(err!, style: const TextStyle(color: Colors.redAccent))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: kBg),
+            onPressed: () {
+              final pr = int.tryParse(toEn(p.text.trim())), st = int.tryParse(toEn(s.text.trim()));
+              if (n.text.trim().isEmpty || pr == null || pr <= 0 || st == null || st < 0) {
+                set(() => err = 'همه فیلدها را درست پر کن');
+                return;
+              }
+              app.addProduct(n.text.trim(), e.text.trim(), cat, pr, st);
+              Navigator.pop(ctx);
+              toast(context, 'محصول جدید به منو اضافه شد ✅');
+            },
+            child: const Text('افزودن'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class AdminPage extends StatefulWidget {
+  const AdminPage({super.key});
+  @override
+  State<AdminPage> createState() => _AdminState();
+}
+
+class _AdminState extends State<AdminPage> {
+  final pin = TextEditingController();
+  int tries = 0;
+  String? err;
+
+  Widget box(String title, List<Widget> kids, {Widget? trailing}) => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white10)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: kCream))),
+            if (trailing != null) trailing,
+          ]),
+          const SizedBox(height: 10),
+          ...kids,
+        ]),
+      );
+
+  Widget stat(IconData ic, String v, String l) => Expanded(
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white10)),
+          child: Column(children: [
+            Icon(ic, color: kGold),
+            const SizedBox(height: 4),
+            Text(v, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15), textAlign: TextAlign.center),
+            Text(l, style: const TextStyle(color: kMute, fontSize: 11), textAlign: TextAlign.center),
+          ]),
+        ),
+      );
+
+  Widget login() => SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(30),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.lock_rounded, size: 64, color: kGold),
+              const SizedBox(height: 10),
+              const Text('ورود مدیر', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: kCream)),
+              const SizedBox(height: 4),
+              const Text('برای دیدن گزارش و مدیریت انبار، رمز را وارد کن', style: TextStyle(color: kMute, fontSize: 12)),
+              const SizedBox(height: 18),
+              TextField(
+                controller: pin,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 22, letterSpacing: 8),
+                decoration: InputDecoration(
+                  errorText: err,
+                  filled: true,
+                  fillColor: kCard,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
+                ),
+                onSubmitted: (_) => submit(),
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: kBg, padding: const EdgeInsets.symmetric(vertical: 16)),
+                  onPressed: submit,
+                  child: const Text('ورود', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  void submit() {
+    if (app.login(pin.text)) {
+      pin.clear();
+      setState(() {
+        err = null;
+        tries = 0;
+      });
+      toast(context, 'خوش آمدی مدیر ✅');
+    } else {
+      pin.clear();
+      setState(() {
+        tries++;
+        err = 'رمز اشتباه است (${fa(tries)} بار)';
+      });
+    }
+  }
+
+  Widget dash() {
+    final orders = app.orders;
+    final avg = orders.isEmpty ? 0 : app.revenue ~/ orders.length;
+    final low = menu.where((p) => p.stock < 4).length;
+    final top = menu.where((p) => (app.sales[p.id] ?? 0) > 0).toList()
+      ..sort((a, b) => (app.sales[b.id] ?? 0).compareTo(app.sales[a.id] ?? 0));
+    final maxSale = top.isEmpty ? 1 : app.sales[top.first.id]!;
+    return SafeArea(
+      bottom: false,
+      child: ListView(padding: const EdgeInsets.fromLTRB(16, 14, 16, 120), children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(children: [
+            const Expanded(child: Text('پنل مدیریت', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: kCream))),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(side: const BorderSide(color: kGold)),
+              onPressed: app.logout,
+              icon: const Icon(Icons.logout_rounded, color: kGold, size: 18),
+              label: const Text('خروج', style: TextStyle(color: kGold)),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 14),
+        Row(children: [
+          stat(Icons.payments_rounded, money(app.revenue), 'کل درآمد (ت)'),
+          stat(Icons.receipt_long_rounded, fa(orders.length), 'تعداد سفارش'),
+          stat(Icons.trending_up_rounded, money(avg), 'میانگین سفارش'),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          stat(Icons.warning_amber_rounded, fa(low), 'کم‌موجودی'),
+          stat(Icons.coffee_rounded, fa(menu.where((p) => p.active).length), 'محصول فعال'),
+          stat(Icons.local_offer_rounded, fa(app.coupons.length), 'کد تخفیف'),
+        ]),
+        const SizedBox(height: 14),
+        box('🏆 پرفروش‌ترین‌ها', [
+          if (top.isEmpty) const Text('هنوز فروشی ثبت نشده', style: TextStyle(color: kMute)),
+          for (final p in top.take(5))
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(children: [
+                SizedBox(width: 90, child: Text(p.name, style: const TextStyle(fontSize: 13))),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(value: (app.sales[p.id] ?? 0) / maxSale, minHeight: 9, color: kGold, backgroundColor: Colors.white12),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(fa(app.sales[p.id] ?? 0), style: const TextStyle(fontWeight: FontWeight.bold)),
+              ]),
+            ),
+        ]),
+        box(
+          '📦 انبار و قیمت‌ها',
+          [
+            for (final p in menu)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(18)),
+                child: Row(children: [
+                  Opacity(opacity: p.active ? 1 : .4, child: Art(p, size: 52)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text('${money(p.price)} ت  •  موجودی: ${fa(p.stock)}',
+                          style: TextStyle(fontSize: 12, color: p.stock < 4 ? Colors.orangeAccent : kMute)),
+                    ]),
+                  ),
+                  IconButton(
+                    tooltip: 'شارژ انبار',
+                    icon: const Icon(Icons.add_circle_rounded, color: Colors.greenAccent),
+                    onPressed: () async {
+                      final v = await askText(context, 'شارژ ${p.name}', 'تعداد افزوده‌شده');
+                      final q = int.tryParse(v ?? '');
+                      if (q != null && q > 0) {
+                        app.restock(p, q);
+                      } else if (v != null && mounted) {
+                        toast(context, 'عدد معتبر وارد کن');
+                      }
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'تغییر قیمت',
+                    icon: const Icon(Icons.edit_rounded, color: kGold),
+                    onPressed: () async {
+                      final v = await askText(context, 'قیمت ${p.name}', 'قیمت جدید (تومان)', initial: p.price.toString());
+                      final q = int.tryParse(v ?? '');
+                      if (q != null && q > 0) {
+                        app.setPrice(p, q);
+                      } else if (v != null && mounted) {
+                        toast(context, 'قیمت معتبر وارد کن');
+                      }
+                    },
+                  ),
+                  Switch(value: p.active, activeColor: kGold, onChanged: (_) => app.toggleActive(p)),
+                ]),
+              ),
+          ],
+          trailing: FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: kBg, visualDensity: VisualDensity.compact),
+            onPressed: () => addProductDialog(context),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('محصول'),
+          ),
+        ),
+        box(
+          '🏷 کدهای تخفیف',
+          [
+            for (final e in app.coupons.entries)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.local_offer_rounded, color: kGold),
+                title: Text(e.key, style: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1)),
+                subtitle: Text('${fa(e.value)}٪ تخفیف'),
+                trailing: IconButton(icon: const Icon(Icons.delete_rounded, color: Colors.redAccent), onPressed: () => app.removeCoupon(e.key)),
+              ),
+          ],
+          trailing: FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: kGold, foregroundColor: kBg, visualDensity: VisualDensity.compact),
+            onPressed: () async {
+              final c = await askText(context, 'کد تخفیف جدید', 'کد (انگلیسی)', number: false);
+              if (c == null || c.isEmpty || !mounted) return;
+              final v = await askText(context, 'درصد تخفیف', 'عدد بین ۱ تا ۹۰');
+              final pct = int.tryParse(v ?? '');
+              if (pct == null || pct < 1 || pct > 90) {
+                if (mounted) toast(context, 'درصد معتبر نیست');
+                return;
+              }
+              app.addCoupon(c, pct);
+            },
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('کد'),
+          ),
+        ),
+        box('🧾 آخرین سفارش‌ها', [
+          if (orders.isEmpty) const Text('سفارشی ثبت نشده', style: TextStyle(color: kMute)),
+          for (final o in orders.take(8))
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Art(o.first, size: 40),
+              title: Text('سفارش #${fa(o.no)}  •  ${fa('${two(o.at.hour)}:${two(o.at.minute)}')}'),
+              subtitle: Text(o.names.join('، '), maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: Text('${money(o.total)} ت', style: const TextStyle(color: kGold, fontWeight: FontWeight.bold)),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: app, builder: (context, _) => app.admin ? dash() : login());
   }
 }
